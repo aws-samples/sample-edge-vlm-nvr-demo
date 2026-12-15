@@ -17,14 +17,14 @@
 >   location/activity tracking of individuals. Obtain the required
 >   **privacy/legal review, notice, and consent** before deploying with real
 >   camera feeds. The demo persists **zero attendee video** (RAM ring buffer,
->   1 h KVS retention, single overwritten `latest.jpg`) — keep that property.
+>   1 h [Amazon Kinesis Video Streams](https://aws.amazon.com/ko/kinesis/video-streams/) retention, single overwritten `latest.jpg`) — keep that property.
 > - **IAM / IoT:** demo IAM/IoT policies are scoped to the `demo/*` topic
 >   namespace, `demo-*` / `nvr-*` / `com.demo.*` resource ARNs, and the single
 >   account. Two items remain intentionally broad for the demo and should be
 >   tightened before production reuse:
 >   - **IoT provisioning permissions on the running role.** The NVR instance
 >     role keeps `iot:CreateKeysAndCertificate` / `iot:CreatePolicy` /
->     `iot:AttachPolicy` on `Resource:"*"` because Greengrass `--provision true`
+>     `iot:AttachPolicy` on `Resource:"*"` because [AWS IoT Greengrass](https://docs.aws.amazon.com/greengrass/v2/developerguide/what-is-iot-greengrass.html) `--provision true`
 >     generates cert/policy ARNs with random names not known at deploy time.
 >     For production, move device provisioning to a one-time pre-provisioning
 >     step (or a separate deploy-time role) and remove these create/attach
