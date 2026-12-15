@@ -1,0 +1,93 @@
+---
+RecipeFormatVersion: "2020-01-25"
+ComponentName: com.demo.nvr.kvs.producer
+ComponentVersion: "1.0.0"
+ComponentDescription: >
+  Multi-camera RTSP to KVS 1-second fragment streaming (booth-only).
+  GStreamer pipeline: rtspsrc → h264parse → kvssink (no IPC branch).
+  kvssink uses IoT role alias mTLS credentials provider — STS temp creds
+  auto-refresh via credentials.iot endpoint, no process restart needed.
+  Street cameras no longer flow through this component — street.analyze reads
+  RTSP directly via cv2/ffmpeg.
+ComponentPublisher: demo-team
+
+ComponentConfiguration:
+  DefaultConfiguration:
+    # JSON array — 배포 시 configurationUpdate.merge 로 덮어쓸 것.
+    # 각 항목: {camera_id, rtsp_url, stream_name?}  (booth cameras only)
+    Cameras: '[]'
+    AwsRegion: "ap-northeast-2"
+    # IoT role alias credential provider for kvssink (2026-05-12).
+    # register-nvr.sh / deployment configuration merge overrides these at runtime.
+    IotCredentialEndpoint: ""
+    IotThingName: ""
+    IotRoleAlias: "demo-nvr-kvs-streamer-alias"
+    IotCertDir: "/greengrass/v2"
+
+ComponentDependencies:
+  aws.greengrass.Nucleus:
+    VersionRequirement: ">=2.9.0"
+    DependencyType: SOFT
+
+Manifests:
+  - Platform:
+      os: linux
+      architecture: amd64
+    Lifecycle:
+      Install:
+        Timeout: 300
+        RequiresPrivilege: true
+        Script: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get install -y --no-install-recommends \
+            gstreamer1.0-tools \
+            gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad \
+            gstreamer1.0-plugins-ugly \
+            gstreamer1.0-libav \
+            liblog4cplus-dev \
+            python3-gi \
+            python3-gi-cairo \
+            gir1.2-gst-plugins-base-1.0 2>/dev/null | tail -3
+          cp {artifacts:path}/libgstkvssink.so /usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstkvssink.so
+          chmod 755 /usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstkvssink.so
+          mkdir -p /opt/kvs-sdk/build
+          tar xzf {artifacts:path}/kvs-libs.tar.gz -C /opt/kvs-sdk/build/
+          chmod 755 /opt/kvs-sdk/build/libKinesisVideoProducer.so
+          chmod 755 /opt/kvs-sdk/build/libcproducer.so.1.6.1
+          chmod 755 /opt/kvs-sdk/build/libkvsCommonCurl.so.1.6.1
+          ln -sf /opt/kvs-sdk/build/libcproducer.so.1.6.1 /opt/kvs-sdk/build/libcproducer.so.1
+          ln -sf /opt/kvs-sdk/build/libkvsCommonCurl.so.1.6.1 /opt/kvs-sdk/build/libkvsCommonCurl.so.1
+          echo "/opt/kvs-sdk/build" > /etc/ld.so.conf.d/kvs.conf
+          ldconfig
+          chmod +x {artifacts:path}/kvs_frame_producer.py
+      Run:
+        Script: |
+          export AWS_DEFAULT_REGION="{configuration:/AwsRegion}"
+          export GST_PLUGIN_PATH={artifacts:path}:/opt/kvs-sdk/build
+          export LD_LIBRARY_PATH=/opt/kvs-sdk/build:/opt/kvs-sdk/build/dependency/libkvscproducer/kvscproducer-src:$LD_LIBRARY_PATH
+          exec python3 {artifacts:path}/kvs_frame_producer.py \
+            --cameras '{configuration:/Cameras}' \
+            --region "{configuration:/AwsRegion}" \
+            --iot-endpoint "{configuration:/IotCredentialEndpoint}" \
+            --iot-thing-name "{configuration:/IotThingName}" \
+            --iot-role-alias "{configuration:/IotRoleAlias}" \
+            --iot-cert-path "{configuration:/IotCertDir}/thingCert.crt" \
+            --iot-key-path "{configuration:/IotCertDir}/privKey.key" \
+            --iot-ca-path "{configuration:/IotCertDir}/rootCA.pem"
+        # Run as root (privKey.key is root-owned 0600 by default).
+        # The producer doesn't drop privs internally; this matches the previous
+        # baseline that worked on Live NVRs prior to the env split.
+        RequiresPrivilege: true
+      Shutdown:
+        Script: pkill -f kvs_frame_producer.py || true
+
+    Artifacts:
+      - URI: "s3://{greengrassArtifactsBucket}/com.demo.nvr.kvs.producer/{componentVersion}/kvs_frame_producer.py"
+        Permission:
+          Execute: OWNER
+      - URI: "s3://{greengrassArtifactsBucket}/com.demo.nvr.kvs.producer/{componentVersion}/libgstkvssink.so"
+        Permission:
+          Execute: OWNER
+      - URI: "s3://{greengrassArtifactsBucket}/com.demo.nvr.kvs.producer/{componentVersion}/kvs-libs.tar.gz"

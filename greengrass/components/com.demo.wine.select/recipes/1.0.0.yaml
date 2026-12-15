@@ -1,0 +1,120 @@
+---
+RecipeFormatVersion: "2020-01-25"
+ComponentName: com.demo.wine.select
+ComponentVersion: "1.0.0"
+ComponentDescription: >
+  Wine bottle move detection — unified env-agnostic component. Probes
+  the installed com.demo.nvr.kvs.producer artifact directory at runtime
+  (no hardcoded version path). Includes in-RAM 3 Mbps fragmented MP4
+  ring buffer; on wine_moved the analyzer slices [T-5, T+5] and invokes
+  the booth_wine_agent Lambda directly. Requires ffmpeg on PATH — the
+  kvssink artifact ships /opt/bin/ffmpeg.
+ComponentPublisher: demo-team
+
+ComponentConfiguration:
+  DefaultConfiguration:
+    Thing: ""
+    WineEnv: "recorded"
+    CameraId: ""
+    StreamName: ""
+    SignalingChannel: ""
+    RtspUrl: ""
+    AwsRegion: "ap-northeast-2"
+    ModelPath: "/opt/yolo_models/yolo11l.pt"
+    Confidence: "0.3"
+    CaptureFps: "30"
+    MoveThresholdPx: "30"
+    ConsecMoveFrames: "2"
+    EventDelaySecs: "10"
+    CycleCooldownSecs: "30"
+    accessControl:
+      aws.greengrass.ipc.mqttproxy:
+        com.demo.wine.select:mqtt:1:
+          policyDescription: Publish wine events + subscribe trigger topic (unified)
+          operations:
+            - aws.greengrass#PublishToIoTCore
+            - aws.greengrass#SubscribeToIoTCore
+          resources:
+            - "*"
+
+ComponentDependencies:
+  aws.greengrass.Nucleus:
+    VersionRequirement: ">=2.9.0"
+    DependencyType: SOFT
+  aws.greengrass.TokenExchangeService:
+    VersionRequirement: ">=2.0.0"
+    DependencyType: HARD
+
+Manifests:
+  - Platform:
+      os: linux
+      architecture: amd64
+    Lifecycle:
+      Install:
+        Timeout: 600
+        RequiresPrivilege: true
+        Script: |
+          # Install runs as root; the model is only read at runtime, so 755
+          # is sufficient (was 777 / world-writable — an unprivileged
+          # local process could swap the weights that this component loads).
+          mkdir -p /opt/yolo_models
+          chmod 755 /opt/yolo_models
+          if [ ! -f /opt/yolo_models/yolo11l.pt ]; then
+            python3 -c "from ultralytics import YOLO; YOLO('yolo11l.pt')" || true
+            cp -n ~/.config/Ultralytics/yolo11l.pt /opt/yolo_models/yolo11l.pt 2>/dev/null || \
+              python3 -c "from ultralytics import YOLO; m=YOLO('yolo11l.pt'); import shutil; shutil.copy(m.ckpt_path, '/opt/yolo_models/yolo11l.pt')"
+          fi
+          chmod 644 /opt/yolo_models/yolo11l.pt
+          # Integrity check. If YOLO11L_SHA256 is pinned in the environment,
+          # enforce it (fail-closed); otherwise verify the checkpoint at least
+          # loads as a valid model so a truncated/corrupt download can't reach
+          # the inference path silently.
+          if [ -n "${YOLO11L_SHA256:-}" ]; then
+            echo "${YOLO11L_SHA256}  /opt/yolo_models/yolo11l.pt" | sha256sum -c - || exit 1
+          else
+            python3 -c "from ultralytics import YOLO; YOLO('/opt/yolo_models/yolo11l.pt')" || exit 1
+          fi
+          # WebRTC master deps (1.2.2) — same set the traffic.analyzer uses.
+          # awsiotsdk is required by wine_select.py (Greengrass IPC client);
+          # cython is a runtime import of PyAV (pulled in by aiortc). Both were
+          # missing here (Install hand-listed deps instead of using
+          # requirements.txt) → ModuleNotFoundError: awsiot at startup.
+          pip3 install --quiet "aiortc>=1.9" "websockets>=12" "boto3>=1.34" "awsiotsdk>=1.21" "cython>=3.0" || true
+          chmod +x {artifacts:path}/wine_select.py
+      Run:
+        RequiresPrivilege: false
+        Script: |
+          # ffmpeg is required by the 2.0.0 ring buffer producer; the
+          # com.demo.nvr.kvs.producer artifact installs it at /opt/bin/ffmpeg.
+          export PATH="/opt/bin:$PATH"
+          export WINE_ENV="{configuration:/WineEnv}"
+          # Defense-in-depth against FD pressure. boto3 connection
+          # pools and aiortc reconnect cycles can transiently hold a few
+          # hundred sockets; keep room above the default 1024 cap so a
+          # latent leak doesn't wedge publish + WebRTC again.
+          ulimit -n 65536 || true
+          exec python3 {artifacts:path}/wine_select.py \
+            --thing "{configuration:/Thing}" \
+            --camera-id "{configuration:/CameraId}" \
+            --stream-name "{configuration:/StreamName}" \
+            --signaling-channel "{configuration:/SignalingChannel}" \
+            --rtsp-url "{configuration:/RtspUrl}" \
+            --region "{configuration:/AwsRegion}" \
+            --model-path "{configuration:/ModelPath}" \
+            --confidence {configuration:/Confidence} \
+            --capture-fps {configuration:/CaptureFps} \
+            --move-threshold-px {configuration:/MoveThresholdPx} \
+            --consec-move-frames {configuration:/ConsecMoveFrames} \
+            --event-delay-secs {configuration:/EventDelaySecs} \
+            --cycle-cooldown-secs {configuration:/CycleCooldownSecs}
+      Shutdown:
+        Script: pkill -f "wine_select.py.*--thing" || true
+
+    Artifacts:
+      - URI: "s3://{greengrassArtifactsBucket}/com.demo.wine.select/{componentVersion}/wine_select.py"
+        Permission:
+          Execute: OWNER
+      - URI: "s3://{greengrassArtifactsBucket}/com.demo.wine.select/{componentVersion}/webrtc_master.py"
+      - URI: "s3://{greengrassArtifactsBucket}/com.demo.wine.select/{componentVersion}/ring_buffer.py"
+      - URI: "s3://{greengrassArtifactsBucket}/com.demo.wine.select/{componentVersion}/lambda_invoker.py"
+      - URI: "s3://{greengrassArtifactsBucket}/com.demo.wine.select/{componentVersion}/rtsp_reload_listener.py"

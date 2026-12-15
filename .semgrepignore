@@ -1,0 +1,27 @@
+# Paths semgrep should not scan. Confirmed-FP findings in *shipped* code are
+# suppressed inline with `# nosemgrep:` instead; this file only drops paths that
+# are not part of the deployed runtime (dev tooling, build assets, authoring
+# pages, tests) plus vendored dependencies and build output.
+
+# Dependencies & build output
+.venv/
+dashboard/node_modules/
+dashboard/dist/
+**/__pycache__/
+**/.hypothesis/
+cdk.out/
+
+# Developer & build-time tooling (not shipped): intentional time.sleep(),
+# subprocess calls with fixed arg lists, deploy scripts.
+cloud/tools/
+infra/assets/
+infra/scripts/
+infra/codebuild/
+
+# HyperFrames authoring page — rendered offline to an MP4, not part of the SPA.
+# (innerHTML with numeric animation counters, CDN <script> tags.)
+dashboard/public/reference-video/
+
+# Test suites (not shipped to the runtime)
+**/tests/
+**/__tests__/

@@ -1,0 +1,4 @@
+Count people and vehicles in this image. Reply with ONLY this format, filling in the numbers:
+p=N|v=N
+For example if you see 3 people and 2 vehicles, reply: p=3|v=2
+Do not write anything else. Do not explain. Do not use words.

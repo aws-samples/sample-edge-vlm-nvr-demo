@@ -1,0 +1,38 @@
+version: 0.2
+
+# Builds Amazon KVS Producer C++ SDK inside ubuntu:22.04 via Docker-in-Docker.
+# The actual build logic lives in build-kvs.sh (mounted into the container),
+# which keeps YAML quoting simple.
+#
+# Output on s3://$ARTIFACTS_BUCKET/com.demo.nvr.kvs.producer/1.0.0/:
+#   - libgstkvssink.so
+#   - kvs-libs.tar.gz  (all runtime .so deps: self-built openssl/curl, etc.)
+#
+# Requires: privileged_mode=true on the CodeBuild project.
+
+phases:
+  install:
+    commands:
+      - docker --version
+
+  build:
+    commands:
+      - mkdir -p /tmp/kvs-out
+      - chmod +x build-kvs.sh
+      - |
+        docker run --rm \
+          -v /tmp/kvs-out:/out \
+          -v "$(pwd)/build-kvs.sh":/build-kvs.sh:ro \
+          ubuntu:22.04 bash /build-kvs.sh
+      - ls -lh /tmp/kvs-out/
+
+  post_build:
+    commands:
+      - |
+        aws s3 cp /tmp/kvs-out/libgstkvssink.so \
+          "s3://${ARTIFACTS_BUCKET}/com.demo.nvr.kvs.producer/1.0.0/libgstkvssink.so" \
+          --region "$AWS_REGION"
+      - |
+        aws s3 cp /tmp/kvs-out/kvs-libs.tar.gz \
+          "s3://${ARTIFACTS_BUCKET}/com.demo.nvr.kvs.producer/1.0.0/kvs-libs.tar.gz" \
+          --region "$AWS_REGION"

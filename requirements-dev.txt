@@ -1,0 +1,14 @@
+# Dev/test toolchain for the whole repo (cloud + edge + infra).
+#
+#   python -m venv .venv && source .venv/bin/activate
+#   pip install -r requirements-dev.txt
+#
+# The dashboard uses its own toolchain: cd dashboard && npm ci.
+
+pytest>=8.0.0
+hypothesis>=6.100.0        # property-based tests in cloud/layers/vlm_shared
+boto3>=1.34.0
+
+# CDK assertions for infra/tests
+aws-cdk-lib>=2.244.0
+constructs>=10.0.0

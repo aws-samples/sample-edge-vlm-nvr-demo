@@ -1,0 +1,74 @@
+# Dependencies
+node_modules/
+__pycache__/
+.pytest_cache/
+*.pyc
+.venv/
+.venv-*/
+venv/
+
+# Python tool caches
+.ruff_cache/
+.hypothesis/
+.mypy_cache/
+
+# Environment
+.env
+.env.local
+.env.*.local
+.env.production
+
+# AI assistant local state
+.claude/
+.omc/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build
+dist/
+build/
+*.egg-info/
+
+# AWS
+.aws-sam/
+cdk.out/
+.cdk.staging/
+cdk.context.json
+
+# Frontend build caches
+.vite/
+*.tsbuildinfo
+
+# Logs
+*.log
+logs/
+
+# Temporary
+tmp/
+temp/
+
+# Local git worktrees
+.worktrees/
+
+# YOLO model weights — large binaries, not source-controlled
+yolo*.pt
+
+# Demo source media — multi-GB originals stay out of git. Only the two
+# redistributable 720p clips we recorded ourselves are committed.
+media/*
+!media/prerecorded/
+media/prerecorded/*
+sample/video/
+
+# Security-review working notes and scanner output — never commit
+*_HANDOFF.md
+*_TICKET_COMMENT_DRAFT.md
+*-report-*.json

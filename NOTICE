@@ -1,0 +1,82 @@
+Edge VLM NVR Demo
+Copyright 2026 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+
+This software is licensed under the MIT No Attribution license (see LICENSE).
+
+--------------------------------------------------------------------------------
+Third-party dependencies
+--------------------------------------------------------------------------------
+
+This sample declares, but does not redistribute, the third-party packages listed
+below. They are fetched from public registries (PyPI / npm) at install time and
+remain governed by their own licenses.
+
+IMPORTANT — AGPL-3.0 component:
+
+  ultralytics (YOLO11)                             AGPL-3.0-or-later
+  https://github.com/ultralytics/ultralytics
+
+  The edge components (`com.demo.nvr.street.analyze`, `com.demo.wine.select`)
+  import `ultralytics` for object detection and tracking, and download YOLO11
+  model weights at deploy time. Neither the package nor the `.pt` weight files
+  are contained in this repository.
+
+  AGPL-3.0 imposes copyleft obligations on software that links to it and is
+  made available over a network. Ultralytics also offers a separate commercial
+  license. If you reuse this sample beyond evaluation, consult your legal
+  counsel about which license applies to your deployment, or substitute a
+  detector under a permissive license.
+
+Other notable dependencies and their licenses:
+
+  Python (edge components)
+    aiortc                                         BSD-3-Clause
+    awsiotsdk                                      Apache-2.0
+    boto3                                          Apache-2.0
+    cython                                         Apache-2.0
+    lapx                                           MIT
+    opencv-python-headless                         Apache-2.0
+    websockets                                     BSD-3-Clause
+
+  JavaScript (dashboard SPA)
+    @aws-crypto/sha256-js                          Apache-2.0
+    @aws-sdk/* (client-*, credential-*, signature-v4)  Apache-2.0
+    amazon-cognito-identity-js                     Apache-2.0
+    amazon-kinesis-video-streams-webrtc            Apache-2.0
+    framer-motion                                  MIT
+    hls.js                                         Apache-2.0
+    lucide-react                                   ISC
+    mqtt                                           MIT
+    qrcode.react                                   ISC
+    react, react-dom                               MIT
+    react-router-dom                               MIT
+    sonner                                         MIT
+    zustand                                        MIT
+
+  Infrastructure / build
+    aws-cdk-lib, constructs                        Apache-2.0
+    MediaMTX (installed on the "CCTV" replay host)  MIT
+    FFmpeg (Lambda layer)                          GPL-3.0-or-later
+
+      infra/layers/ffmpeg/Makefile downloads a prebuilt static FFmpeg binary
+      from johnvansickle.com/ffmpeg at build time; those releases are
+      GPL-3.0-licensed builds. The binary is not committed to this repository.
+      The layer invokes ffmpeg as a separate executable (no linking). If GPL
+      terms do not suit your deployment, build FFmpeg yourself with
+      LGPL-compatible flags (--disable-gpl and no GPL-only libraries) or use
+      an alternative remuxer.
+
+    GStreamer + amazon-kinesis-video-streams-producer-sdk-cpp
+                                                    LGPL-2.1-or-later / Apache-2.0
+
+Amazon Bedrock model providers used at runtime (TwelveLabs Pegasus, Anthropic
+Claude) are third-party services governed by their own terms; this repository
+contains no model artifacts from either provider.
+
+This repository does not include demo video. Supply your own footage under
+media/prerecorded/ (see docs/INSTALL.md section 5) and make sure you have the
+rights to it and any notice or consent your privacy/legal review requires.
+
+For the authoritative license of any dependency, consult that project's own
+distribution. Run a license scanner against your resolved dependency tree
+before redistributing.

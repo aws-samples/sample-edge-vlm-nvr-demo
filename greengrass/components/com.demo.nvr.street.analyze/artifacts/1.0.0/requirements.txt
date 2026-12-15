@@ -1,0 +1,12 @@
+opencv-python-headless==4.10.0.84
+# Pinned well past the 8.3.41–8.3.46 supply-chain backdoor window
+# (XMRig miner). 8.3.39 predates it but sits adjacent; 8.3.208 is a later
+# clean release on the same 8.3 line.
+ultralytics==8.3.208
+lapx>=0.5.2
+aiortc==1.9.0
+boto3==1.34.130
+# aiortc pulls PyAV (av); recent av builds runtime-import the `cython` shim
+# (av/video/frame.py: `import cython`). Without it street_analyze crashes with
+# ModuleNotFoundError at startup. Pin explicitly so it is always present.
+cython>=3.0.0

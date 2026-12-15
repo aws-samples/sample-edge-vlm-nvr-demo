@@ -1,0 +1,6 @@
+# vlm_shared Layer 런타임 의존성.
+# 파서/DTO/프롬프트는 표준 라이브러리(json/re/dataclasses)만 사용 — 외부 의존 없음.
+# media.remux는 ffmpeg 바이너리에 의존(Layer에 ffmpeg static binary를 /opt/bin에 포함하거나
+#   FFMPEG_BIN 환경변수로 경로 지정). Python 패키지 의존성은 없음.
+#
+# (boto3는 Lambda 런타임에 기본 포함되므로 여기 명시하지 않음.)

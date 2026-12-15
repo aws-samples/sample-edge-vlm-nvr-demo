@@ -1,0 +1,24 @@
+# Repository-level bandit configuration.
+#
+# Only [tool.bandit] lives here (no build-system/project table) — this file
+# exists purely so scanners can pick up the agreed suppressions. Run bandit as:
+#     bandit -r . -c pyproject.toml
+#
+# Rationale for each skip (all reviewed as false-positive / accepted defensive
+# patterns; see the security remediation notes kept with the repo owner):
+#   B404 - `import subprocess`: subprocess is used intentionally (ffmpeg/gstreamer)
+#          and every call is shell=False with a fixed argument list.
+#   B110 - try/except/pass: deliberate best-effort cleanup / optional probes.
+#   B112 - try/except/continue: deliberate skip-and-continue loops.
+#   B607 - partial executable path (`ffmpeg`, `nvidia-smi`, `gst-launch-1.0`):
+#          resolved via PATH on the target image by design.
+#   B615 - (newer bandit) same subprocess family, covered by the above.
+#   B101 - assert_used: only present in pytest test files (asserts are the test
+#          mechanism); not shipped to any runtime.
+#
+# Higher-signal checks (B603 subprocess exec, B108 temp files) are NOT skipped
+# globally — they are suppressed inline (`# nosec Bxxx`) only at the specific
+# reviewed lines, so any new occurrence elsewhere is still reported.
+[tool.bandit]
+skips = ["B101", "B404", "B110", "B112", "B607", "B615"]
+exclude_dirs = [".venv", "dashboard/node_modules", "dashboard/dist"]

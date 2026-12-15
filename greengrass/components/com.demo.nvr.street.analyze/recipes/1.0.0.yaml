@@ -1,0 +1,140 @@
+RecipeFormatVersion: "2020-01-25"
+ComponentName: com.demo.nvr.street.analyze
+ComponentVersion: "1.0.0"
+ComponentDescription: |
+  Per-NVR street pipeline — RTSP capture, YOLO+ByteTrack inference,
+  RAM ring buffer, aiortc WebRTC MASTER, Direct Lambda Invoke.
+  Emits demo/{thing}/street/zone_metrics every 5s with 5-zone
+  occupancy / dwell / line-pass / engagement metrics: zone_engage
+  (booth front, bottom of frame = closest to camera) sits between
+  zone_approach_left / zone_approach_right, with zone_staff (counter)
+  and zone_aware (far band). Funnel stats (engagement_rate,
+  median_dwell_approach) auto-merge the two approach zones, and the
+  snapshot carries active_dwells_s / longest_active_dwell_s so the
+  dashboard can flag waiting-but-unattended visitors.
+  Zone polygons are drawn edge-side onto every annotated frame before
+  WebRTC fan-out (single source of truth), and a raw pre-overlay frame
+  is uploaded to s3://{SnapshotBucket}/snapshots/{thing}/latest.jpg
+  every SnapshotIntervalSecs for the admin Zone Recalibrate flow.
+  peak_concurrent_60s is a true rolling-window max of de-duplicated
+  active tracks. Run script wraps --zones/--line-pass in single quotes
+  so polygon-JSON configurationUpdate overrides survive shell parsing.
+ComponentPublisher: AWSSummitDemo
+ComponentConfiguration:
+  DefaultConfiguration:
+    Thing: ""
+    Role: "street"
+    RtspUrl: ""
+    RtspSsmParam: ""
+    CameraId: ""
+    StreamName: ""
+    SignalingChannel: ""
+    AwsRegion: "ap-northeast-2"
+    ModelPath: "/opt/yolo_models/yolo11l.pt"
+    Confidence: 0.4
+    LineCrossing: ""
+    RingBufferChunks: 12
+    ClipWindow: [-5, 5]
+    TriggerRules:
+      zone_dwell_secs: 10
+      line_burst_count: 5
+    LambdaFunction: "demo-street-narrator"
+    NarrativeIntervalSecs: "15"
+    NarrativeWindowSecs: "5"
+    # Empty by default → street_analyze.py uses _hardcoded_zones() trapezoid.
+    # Operator overrides via admin recalibration → group/thing
+    # configurationUpdate (single-line JSON; Run script wraps in
+    # single quotes so embedded double quotes pass through intact).
+    Zones: ""
+    LinePass: '{"y": 0.55, "direction": "horizontal"}'
+    ZoneMetricsIntervalSecs: "5"
+    ZoneMetricsWindowSecs: "60"
+    # Raw-frame snapshot pipeline: uploads latest pre-overlay
+    # frame to S3 for the admin Zone Recalibrate Claude vision flow.
+    # Set per-deployment to demo-nvr-artifacts-{account}-{region}; when
+    # empty the snapshot loop is disabled.
+    SnapshotBucket: ""
+    SnapshotIntervalSecs: "300"
+    accessControl:
+      aws.greengrass.ipc.mqttproxy:
+        com.demo.nvr.street.analyze:mqtt:1:
+          policyDescription: Publish street result + subscribe rtsp_reload command
+          operations:
+            - aws.greengrass#PublishToIoTCore
+            - aws.greengrass#SubscribeToIoTCore
+          resources:
+            - "*"
+ComponentDependencies:
+  aws.greengrass.Nucleus:
+    VersionRequirement: ">=2.10.0"
+    DependencyType: SOFT
+  aws.greengrass.TokenExchangeService:
+    VersionRequirement: ">=2.0.0"
+    DependencyType: HARD
+Manifests:
+  - Platform:
+      os: linux
+      architecture: amd64
+    Lifecycle:
+      Install:
+        Timeout: 600
+        RequiresPrivilege: true
+        Script: |
+          # Install runs as root; the model is only read at runtime, so 755
+          # is sufficient (was 777 / world-writable — an unprivileged
+          # local process could swap the weights that this component loads).
+          mkdir -p /opt/yolo_models
+          chmod 755 /opt/yolo_models
+          if [ ! -f /opt/yolo_models/yolo11l.pt ]; then
+            python3 -c "from ultralytics import YOLO; YOLO('yolo11l.pt')" || true
+            cp -n ~/.config/Ultralytics/yolo11l.pt /opt/yolo_models/yolo11l.pt 2>/dev/null || \
+              python3 -c "from ultralytics import YOLO; m=YOLO('yolo11l.pt'); import shutil; shutil.copy(m.ckpt_path, '/opt/yolo_models/yolo11l.pt')"
+          fi
+          chmod 644 /opt/yolo_models/yolo11l.pt
+          # Integrity check. If YOLO11L_SHA256 is pinned in the environment,
+          # enforce it (fail-closed); otherwise verify the checkpoint at least
+          # loads as a valid model so a truncated/corrupt download can't reach
+          # the inference path silently.
+          if [ -n "${YOLO11L_SHA256:-}" ]; then
+            echo "${YOLO11L_SHA256}  /opt/yolo_models/yolo11l.pt" | sha256sum -c - || exit 1
+          else
+            python3 -c "from ultralytics import YOLO; YOLO('/opt/yolo_models/yolo11l.pt')" || exit 1
+          fi
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ffmpeg 2>/dev/null | tail -3 || true
+          python3 -m pip install --quiet -r {artifacts:path}/requirements.txt
+      Run:
+        RequiresPrivilege: false
+        Script: |
+          export PATH="/opt/bin:$PATH"
+          export OPENCV_FFMPEG_CAPTURE_OPTIONS="rtsp_transport;tcp|stimeout;10000000|rtsp_flags;prefer_tcp"
+          export OPENCV_FFMPEG_THREAD_COUNT=1
+          exec python3 {artifacts:path}/street_analyze.py \
+            --thing "{configuration:/Thing}" \
+            --rtsp-url "{configuration:/RtspUrl}" \
+            --signaling-channel "{configuration:/SignalingChannel}" \
+            --aws-region "{configuration:/AwsRegion}" \
+            --model-path "{configuration:/ModelPath}" \
+            --lambda-function "{configuration:/LambdaFunction}" \
+            --narrative-interval-secs "{configuration:/NarrativeIntervalSecs}" \
+            --narrative-window-secs "{configuration:/NarrativeWindowSecs}" \
+            --zones '{configuration:/Zones}' \
+            --line-pass '{configuration:/LinePass}' \
+            --zone-metrics-interval-secs "{configuration:/ZoneMetricsIntervalSecs}" \
+            --zone-metrics-window-secs "{configuration:/ZoneMetricsWindowSecs}" \
+            --snapshot-bucket "{configuration:/SnapshotBucket}" \
+            --snapshot-interval-secs "{configuration:/SnapshotIntervalSecs}"
+      Shutdown:
+        Script: pkill -f "street_analyze.py.*--thing" || true
+    Artifacts:
+      - URI: "s3://{greengrassArtifactsBucket}/com.demo.nvr.street.analyze/{componentVersion}/street_analyze.py"
+        Permission:
+          Execute: OWNER
+      - URI: "s3://{greengrassArtifactsBucket}/com.demo.nvr.street.analyze/{componentVersion}/ring_buffer.py"
+      - URI: "s3://{greengrassArtifactsBucket}/com.demo.nvr.street.analyze/{componentVersion}/lambda_invoker.py"
+      - URI: "s3://{greengrassArtifactsBucket}/com.demo.nvr.street.analyze/{componentVersion}/trigger_router.py"
+      - URI: "s3://{greengrassArtifactsBucket}/com.demo.nvr.street.analyze/{componentVersion}/rtsp_capture.py"
+      - URI: "s3://{greengrassArtifactsBucket}/com.demo.nvr.street.analyze/{componentVersion}/rtsp_reload_listener.py"
+      - URI: "s3://{greengrassArtifactsBucket}/com.demo.nvr.street.analyze/{componentVersion}/webrtc_master.py"
+      - URI: "s3://{greengrassArtifactsBucket}/com.demo.nvr.street.analyze/{componentVersion}/yolo_tracker.py"
+      - URI: "s3://{greengrassArtifactsBucket}/com.demo.nvr.street.analyze/{componentVersion}/zone_metrics.py"
+      - URI: "s3://{greengrassArtifactsBucket}/com.demo.nvr.street.analyze/{componentVersion}/requirements.txt"
